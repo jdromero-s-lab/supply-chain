@@ -130,11 +130,17 @@ jobs:
           sbom-path: sbom.spdx.json
           push-to-registry: true
 
-      - name: Promover alias
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        with:
+          version: 1.4.0
+
+      - name: Promover alias (mismo digest)
         run: |
-          docker buildx imagetools create \
-            --tag "$REGISTRY/${{ inputs.image }}:${{ inputs.alias }}" \
-            "$REGISTRY/${{ inputs.image }}@${{ steps.build.outputs.digest }}"
+          # `oras tag` solo añade un tag al manifest existente: el digest NO cambia, así que las
+          # attestations (cuyo subject es ese digest) siguen cubriendo lo que apunta el alias.
+          oras tag "$REGISTRY/${{ inputs.image }}@${{ steps.build.outputs.digest }}" "${{ inputs.alias }}"
+          got=$(az acr repository show -n "${{ vars.ACR_NAME }}" --image "${{ inputs.image }}:${{ inputs.alias }}" --query digest -o tsv)
+          [ "$got" = "${{ steps.build.outputs.digest }}" ] || { echo "::error::el alias cambió de digest ($got)"; exit 1; }
           {
             echo "### ${{ inputs.image }}"
             echo "- digest: \`${{ steps.build.outputs.digest }}\`"
