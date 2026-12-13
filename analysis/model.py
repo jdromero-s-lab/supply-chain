@@ -288,7 +288,7 @@ def render_report(profile: dict) -> str:
     L = ["# EXP-001 — Perfil base de consumo de la API Go en Container Apps (Consumption)", "",
          f"Generado: {profile['generatedAt']} · SLO p95 ≤ {profile['slo']['p95Ms']:.0f} ms, errores ≤ "
          f"{profile['slo']['maxFailRate']*100:.0f} %", "",
-         "## Reposo (idle)", "", "| perfil | vCPU | Mem GiB | CPU idle (cores) | RSS MiB | cgroup MiB | $/h activo | $/h idle |",
+         "## Reposo (idle)", "", "| perfil | vCPU | Mem GiB | CPU idle (cores) | RSS MiB | mem proceso MiB | $/h activo | $/h idle |",
          "|---|---|---|---|---|---|---|---|"]
     for pid, p in profile["profiles"].items():
         i = p["idle"] or {}

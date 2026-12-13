@@ -13,6 +13,12 @@ on:
       steps:
         description: Pasos de saturación por endpoint
         default: '10'
+      endpoints:
+        description: Endpoints a medir (coma)
+        default: ping,echo,cpu
+      rate_max:
+        description: rps del último paso para TODOS los endpoints (vacío = 2 x predicción por perfil)
+        default: ''
       idle_seconds:
         description: Ventana de medición en reposo
         default: '600'
@@ -117,9 +123,14 @@ jobs:
           MAXRPS=$(jq -r '.generator.maxRps' bench/infra/profiles.json)
           for p in $(echo "${{ inputs.profiles }}" | tr ',' ' '); do
             cpu=$(jq -r --arg p "$p" '.profiles[]|select(.id==$p).cpu' bench/infra/profiles.json)
-            rate() { jq -n --argjson k "$(jq ".perVcpuRps.$1" bench/infra/profiles.json)" --argjson c "$cpu" '(2*$k*$c)|floor'; }
+            RATEMAX="${{ inputs.rate_max }}"
+            rate() {
+              if [ -n "$RATEMAX" ]; then echo "$RATEMAX"; return; fi
+              jq -n --argjson k "$(jq ".perVcpuRps.$1" bench/infra/profiles.json)" --argjson c "$cpu" '(2*$k*$c)|floor'
+            }
             bench/scripts/run-job.sh job-k6 "$RG" "$K6_IMAGE" "$RUN_DIR/runs.jsonl" "$p" saturation \
               TARGET="http://ca-go-$p" PROFILE="$p" RUN_ID="$RUN_ID" STEPS="${{ inputs.steps }}" \
+              ENDPOINTS="${{ inputs.endpoints }}" \
               RATE_PING="$(rate ping)" RATE_ECHO="$(rate echo)" RATE_CPU="$(rate cpu)" MAX_RPS="$MAXRPS"
           done
 
