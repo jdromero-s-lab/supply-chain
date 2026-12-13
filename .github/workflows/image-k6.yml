@@ -1,0 +1,19 @@
+name: image-k6
+
+on:
+  push:
+    branches: [main]
+    paths: ['bench/k6/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  image:
+    uses: ./.github/workflows/_build-image.yml
+    with:
+      image: bench/k6
+      context: bench/k6

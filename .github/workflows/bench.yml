@@ -1,0 +1,161 @@
+name: bench
+
+# Benchmark EXP-001: despliega la API por digest en Container Apps (Consumption), mide con k6 (Job en el
+# mismo environment), recolecta y modela. CUESTA DINERO -> environment `bench` exige aprobación.
+# El stack de bench se elimina SIEMPRE al final (if: always()).
+
+on:
+  workflow_dispatch:
+    inputs:
+      profiles:
+        description: Perfiles a medir (separados por coma)
+        default: c025,c050,c100,c200,c400
+      steps:
+        description: Pasos de saturación por endpoint
+        default: '10'
+      idle_seconds:
+        description: Ventana de medición en reposo
+        default: '600'
+      run_coldstart:
+        type: boolean
+        default: true
+      run_scaleout:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: read
+
+concurrency:
+  group: bench
+  cancel-in-progress: false
+
+env:
+  RG: ${{ vars.WL_RG }}
+  STACK: stk-sf-dev-eus2-bench
+  RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+  RUN_DIR: results/${{ github.run_id }}-${{ github.run_attempt }}
+  REGISTRY: ${{ vars.ACR_NAME }}.azurecr.io
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    environment: bench
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Preparar CLI
+        run: |
+          az config set extension.use_dynamic_install=yes_without_prompt extension.dynamic_install_allow_preview=true
+          az extension add --name containerapp --only-show-errors
+          az acr login --name "${{ vars.ACR_NAME }}"
+          mkdir -p "$RUN_DIR"
+          echo "START_ISO=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
+
+      - name: Resolver imágenes por digest y verificar attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          app=$(az acr repository show -n "${{ vars.ACR_NAME }}" --image apps/go-api-ref:stable --query digest -o tsv)
+          k6=$(az acr repository show -n "${{ vars.ACR_NAME }}" --image bench/k6:stable --query digest -o tsv)
+          echo "APP_IMAGE=$REGISTRY/apps/go-api-ref@$app" >> "$GITHUB_ENV"
+          echo "K6_IMAGE=$REGISTRY/bench/k6@$k6" >> "$GITHUB_ENV"
+          # Gate de supply chain: solo se despliega lo que tiene provenance verificable de este org.
+          gh attestation verify "oci://$REGISTRY/apps/go-api-ref@$app" --owner jdromero-s-lab
+          gh attestation verify "oci://$REGISTRY/bench/k6@$k6" --owner jdromero-s-lab
+          {
+            echo "### Imágenes medidas"
+            echo "- app: \`$REGISTRY/apps/go-api-ref@$app\`"
+            echo "- k6: \`$REGISTRY/bench/k6@$k6\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Desplegar stack de benchmark
+        run: |
+          az stack group create --name "$STACK" --resource-group "$RG" \
+            --template-file bench/infra/main.bicep \
+            --parameters caeId="${{ vars.CAE_ID }}" acrLoginServer="$REGISTRY" \
+              acrPullIdentityId="${{ vars.ACR_PULL_IDENTITY_ID }}" \
+              appImage="$APP_IMAGE" k6Image="$K6_IMAGE" runId="$RUN_ID" \
+            --action-on-unmanage deleteAll --deny-settings-mode none --yes -o none
+
+      - name: Esperar apps listas
+        run: |
+          for app in $(jq -r '.profiles[].id' bench/infra/profiles.json | sed 's/^/ca-go-/'); do
+            for i in $(seq 1 60); do
+              s=$(az containerapp show -n "$app" -g "$RG" --query properties.runningStatus -o tsv)
+              [ "$s" = "Running" ] && break
+              sleep 10
+            done
+            echo "$app: $s"; [ "$s" = "Running" ]
+          done
+          sleep 60   # margen para que arranquen los emisores de runtime_stats
+
+      - name: Reposo (idle)
+        run: |
+          s=$(date +%s); sleep "${{ inputs.idle_seconds }}"; e=$(date +%s)
+          printf '{"kind":"idle","start":%s,"end":%s}\n' "$s" "$e" >> "$RUN_DIR/runs.jsonl"
+
+      - name: Saturación por perfil
+        run: |
+          chmod +x bench/scripts/run-job.sh
+          MAXRPS=$(jq -r '.generator.maxRps' bench/infra/profiles.json)
+          for p in $(echo "${{ inputs.profiles }}" | tr ',' ' '); do
+            cpu=$(jq -r --arg p "$p" '.profiles[]|select(.id==$p).cpu' bench/infra/profiles.json)
+            rate() { jq -n --argjson k "$(jq ".perVcpuRps.$1" bench/infra/profiles.json)" --argjson c "$cpu" '(2*$k*$c)|floor'; }
+            bench/scripts/run-job.sh job-k6 "$RG" "$K6_IMAGE" "$RUN_DIR/runs.jsonl" "$p" saturation \
+              TARGET="http://ca-go-$p" PROFILE="$p" RUN_ID="$RUN_ID" STEPS="${{ inputs.steps }}" \
+              RATE_PING="$(rate ping)" RATE_ECHO="$(rate echo)" RATE_CPU="$(rate cpu)" MAX_RPS="$MAXRPS"
+          done
+
+      - name: Scale-out (autoscale)
+        if: inputs.run_scaleout
+        run: |
+          bench/scripts/run-job.sh job-k6 "$RG" "$K6_IMAGE" "$RUN_DIR/runs.jsonl" autoscale scaleout \
+            TARGET="http://ca-go-autoscale" RUN_ID="$RUN_ID"
+
+      - name: Cold start (autoscale, min=0)
+        if: inputs.run_coldstart
+        run: |
+          bench/scripts/run-job.sh job-k6 "$RG" "$K6_IMAGE" "$RUN_DIR/runs.jsonl" autoscale coldstart \
+            TARGET="http://ca-go-autoscale" RUN_ID="$RUN_ID"
+
+      - name: Esperar ingesta de logs
+        if: always()
+        run: sleep 300
+
+      - name: Recolectar, modelar y reportar
+        if: always()
+        run: |
+          END_ISO=$(date -u +%FT%TZ)
+          apps=$(jq -r '.profiles[].id' bench/infra/profiles.json | sed 's/^/ca-go-/' | tr '\n' ' ')
+          python3 analysis/pricing.py --region eastus2 --out "$RUN_DIR/pricing.json" > /dev/null
+          python3 analysis/collect.py --run-dir "$RUN_DIR" --run-id "$RUN_ID" \
+            --workspace-customer-id "${{ vars.LAW_CUSTOMER_ID }}" --resource-group "$RG" \
+            --subscription "${{ vars.AZURE_SUBSCRIPTION_ID }}" --start "$START_ISO" --end "$END_ISO" \
+            --apps $apps ca-go-autoscale
+          python3 analysis/model.py --run-dir "$RUN_DIR" --profiles bench/infra/profiles.json \
+            --pricing "$RUN_DIR/pricing.json"
+          cat "$RUN_DIR/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bench-${{ env.RUN_ID }}
+          path: ${{ env.RUN_DIR }}
+
+      - name: Teardown del stack de benchmark
+        if: always()
+        run: |
+          az stack group delete --name "$STACK" --resource-group "$RG" \
+            --action-on-unmanage deleteAll --yes || echo "::warning::el stack no existía o ya fue eliminado"

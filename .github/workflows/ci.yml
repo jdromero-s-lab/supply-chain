@@ -23,6 +23,30 @@ jobs:
           go test -race -count=1 ./...
           go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
 
+  analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Pruebas del modelo (stdlib, sin dependencias)
+        run: python -I -m unittest discover -s analysis/tests -v
+      - name: Bicep del benchmark
+        run: |
+          az bicep lint --file bench/infra/main.bicep
+          az bicep build --file bench/infra/main.bicep --stdout > /dev/null
+      - name: Scripts k6 válidos (k6 inspect con la misma imagen pinneada)
+        run: |
+          K6=$(grep -m1 '^FROM' bench/k6/Dockerfile | awk '{print $2}')
+          for s in saturation scaleout coldstart; do
+            docker run --rm -v "$PWD/bench/k6/scenarios:/scripts:ro" "$K6" inspect "/scripts/$s.js" > /dev/null
+          done
+      - name: Shell scripts
+        run: bash -n bench/scripts/run-job.sh
+
   images:
     runs-on: ubuntu-latest
     steps:
