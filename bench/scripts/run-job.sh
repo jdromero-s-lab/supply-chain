@@ -20,7 +20,7 @@ start=$(date +%s)
 exec_name=$(az containerapp job start -n "$JOB" -g "$RG" \
   --image "$IMAGE" --container-name k6 \
   --args run "/scripts/${SCENARIO}.js" \
-  --env-vars K6_QUIET=true K6_NO_USAGE_REPORT=true "$@" \
+  --env-vars K6_QUIET=true K6_NO_USAGE_REPORT=true K6_LOG_FORMAT=raw "$@" \
   --query name -o tsv)
 echo "[$(date -u +%FT%TZ)] ${SCENARIO}/${PROFILE}: ejecución ${exec_name}"
 

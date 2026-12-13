@@ -80,11 +80,12 @@ def window_usage(stats: list[dict], app: str, t0: float, t1: float) -> dict | No
         win = [s for s in samples if t0 <= s["t"] <= t1]
         if len(win) < 2:
             continue
-        cpu_s += (win[-1]["cgroup_cpu_usage_usec"] - win[0]["cgroup_cpu_usage_usec"]) / 1e6
+        cpu_s += (win[-1]["cpu_usec"] - win[0]["cpu_usec"]) / 1e6
         span = max(span, win[-1]["t"] - win[0]["t"])
         n += 1
         rss += [s["rss_bytes"] for s in win]
-        mem += [s["cgroup_mem_bytes"] for s in win]
+        # el cgroup no es legible dentro de Container Apps: memoria = RSS del proceso
+        mem += [s.get("cgroup_mem_bytes") or s["rss_bytes"] for s in win]
         heap += [s["heap_objects_bytes"] for s in win]
     if n == 0 or span <= 0:
         return None

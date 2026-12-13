@@ -69,10 +69,13 @@ resource apps 'Microsoft.App/containerApps@2025-01-01' = [for p in cfg.profiles:
             cpu: json('${p.cpu}')
             memory: '${p.memGi}Gi'
           }
-          env: [
+          // GOMAXPROCS solo si el perfil lo define (c050u es el control sin fijar, H7).
+          env: concat([
             { name: 'PORT', value: '8080' }
             { name: 'GOMEMLIMIT', value: '${p.goMemLimitMiB}MiB' }
-          ]
+          ], contains(p, 'gomaxprocs') ? [
+            { name: 'GOMAXPROCS', value: string(p.gomaxprocs) }
+          ] : [])
         }
       ]
       scale: {
@@ -114,6 +117,7 @@ resource autoscale 'Microsoft.App/containerApps@2025-01-01' = {
           env: [
             { name: 'PORT', value: '8080' }
             { name: 'GOMEMLIMIT', value: '${cfg.autoscale.goMemLimitMiB}MiB' }
+            { name: 'GOMAXPROCS', value: string(cfg.autoscale.gomaxprocs) }
           ]
         }
       ]

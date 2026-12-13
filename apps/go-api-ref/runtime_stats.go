@@ -9,6 +9,7 @@ import (
 	"runtime/metrics"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -44,14 +45,27 @@ func startStats(ctx context.Context, log *slog.Logger, interval time.Duration) {
 					"goroutines", u64(samples[2]),
 					"gc_cycles", u64(samples[3]),
 					"gomaxprocs", u64(samples[4]),
+					"num_cpu", runtime.NumCPU(),
 					"gc_pause_total_ns", ms.PauseTotalNs,
 					"rss_bytes", procRSS(),
+					// CPU del proceso (getrusage): funciona en cualquier sandbox. Los archivos del cgroup
+					// NO existen dentro de Container Apps (valores 0), por eso no son la fuente primaria.
+					"cpu_usage_usec", processCPUUsec(),
 					"cgroup_mem_bytes", readUint("/sys/fs/cgroup/memory.current"),
 					"cgroup_cpu_usage_usec", cgroupCPUUsec(),
 				)
 			}
 		}
 	}()
+}
+
+func processCPUUsec() uint64 {
+	var ru syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err != nil {
+		return 0
+	}
+	return uint64(ru.Utime.Sec)*1_000_000 + uint64(ru.Utime.Usec) +
+		uint64(ru.Stime.Sec)*1_000_000 + uint64(ru.Stime.Usec)
 }
 
 func u64(s metrics.Sample) uint64 {

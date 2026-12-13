@@ -1,13 +1,14 @@
 {
-  "_comment": "Perfiles Consumption medidos. predictedKneeRps = hipotesis teorica ANTES de medir (ver experiments/EXP-001-go-api-base/hypothesis.md): rps por vCPU x vCPU. goMemLimitMiB ~ 90% de la memoria. rateMax de k6 = 2 x predicho (acotado por el generador).",
+  "_comment": "Perfiles Consumption medidos. predictedKneeRps = perVcpuRps x vCPU (hipotesis ANTES de medir, ver experiments/EXP-001-go-api-base/hypothesis.md). goMemLimitMiB ~ 90% de la memoria. rateMax de k6 = 2 x predicho (acotado por el generador). gomaxprocs: Container Apps NO expone los limites de cgroup al proceso, asi que Go ve 2-4 CPUs sin importar el perfil; se fija explicitamente = ceil(vCPU). El perfil c050u NO lo fija (control del experimento H7).",
   "perVcpuRps": { "ping": 10000, "echo": 5000, "cpu": 5000 },
   "profiles": [
-    { "id": "c025", "cpu": 0.25, "memGi": 0.5, "goMemLimitMiB": 460 },
-    { "id": "c050", "cpu": 0.5,  "memGi": 1,   "goMemLimitMiB": 920 },
-    { "id": "c100", "cpu": 1,    "memGi": 2,   "goMemLimitMiB": 1840 },
-    { "id": "c200", "cpu": 2,    "memGi": 4,   "goMemLimitMiB": 3680 },
-    { "id": "c400", "cpu": 4,    "memGi": 8,   "goMemLimitMiB": 7360 }
+    { "id": "c025",  "cpu": 0.25, "memGi": 0.5, "goMemLimitMiB": 460,  "gomaxprocs": 1 },
+    { "id": "c050",  "cpu": 0.5,  "memGi": 1,   "goMemLimitMiB": 920,  "gomaxprocs": 1 },
+    { "id": "c050u", "cpu": 0.5,  "memGi": 1,   "goMemLimitMiB": 920 },
+    { "id": "c100",  "cpu": 1,    "memGi": 2,   "goMemLimitMiB": 1840, "gomaxprocs": 1 },
+    { "id": "c200",  "cpu": 2,    "memGi": 4,   "goMemLimitMiB": 3680, "gomaxprocs": 2 },
+    { "id": "c400",  "cpu": 4,    "memGi": 8,   "goMemLimitMiB": 7360, "gomaxprocs": 4 }
   ],
-  "autoscale": { "cpu": 0.5, "memGi": 1, "goMemLimitMiB": 920, "minReplicas": 0, "maxReplicas": 30, "concurrentRequests": 50, "cooldownSeconds": 120 },
+  "autoscale": { "cpu": 0.5, "memGi": 1, "goMemLimitMiB": 920, "gomaxprocs": 1, "minReplicas": 0, "maxReplicas": 30, "concurrentRequests": 50, "cooldownSeconds": 120 },
   "generator": { "cpu": 4, "memGi": 8, "maxRps": 60000 }
 }

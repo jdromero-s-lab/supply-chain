@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -38,14 +39,31 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
     path.write_text("\n".join(json.dumps(r) for r in rows) + ("\n" if rows else ""), encoding="utf-8")
 
 
+_LOGFMT = re.compile(r'msg="SFK6 (.*)"(?: source=\w+)?\s*$')
+
+
+def extract_sfk6(line: str) -> dict | None:
+    """Extrae el JSON de una línea SFK6. k6 envuelve console.log en formato logfmt
+    (time=... level=info msg="SFK6 {\\"type\\":...}" source=console) salvo con --log-format raw."""
+    i = line.find("SFK6 ")
+    if i < 0:
+        return None
+    m = _LOGFMT.search(line)
+    try:
+        if m:
+            return json.loads(json.loads('"' + m.group(1) + '"'))
+        return json.loads(line[i + 5:])
+    except ValueError:
+        return None
+
+
 def collect_k6(ws: str, timespan: str, run_id: str, out: Path) -> None:
-    q = ("ContainerAppConsoleLogs_CL | where Log_s startswith 'SFK6 ' "
+    q = ("ContainerAppConsoleLogs_CL | where Log_s has 'SFK6 ' "
          "| project TimeGenerated, Log_s | order by TimeGenerated asc")
     steps, cold = [], []
     for r in kql(ws, q, timespan):
-        try:
-            d = json.loads(r["Log_s"][5:])
-        except (ValueError, KeyError):
+        d = extract_sfk6(r.get("Log_s") or "")
+        if d is None:
             continue
         if d.get("runId") != run_id:
             continue
@@ -65,10 +83,11 @@ def collect_runtime(ws: str, timespan: str, out: Path) -> None:
             d = json.loads(r["Log_s"])
             rows.append({"app": r["app"], "replica": r["replica"], "t": parse_ts(d["time"]),
                          "heap_objects_bytes": d["heap_objects_bytes"], "rss_bytes": d["rss_bytes"],
-                         "cgroup_mem_bytes": d["cgroup_mem_bytes"],
-                         "cgroup_cpu_usage_usec": d["cgroup_cpu_usage_usec"],
+                         "cgroup_mem_bytes": d.get("cgroup_mem_bytes", 0),
+                         # CPU del proceso (getrusage); fallback al cgroup para imágenes antiguas
+                         "cpu_usec": d.get("cpu_usage_usec") or d.get("cgroup_cpu_usage_usec", 0),
                          "goroutines": d["goroutines"], "gc_cycles": d["gc_cycles"],
-                         "gomaxprocs": d["gomaxprocs"]})
+                         "gomaxprocs": d["gomaxprocs"], "num_cpu": d.get("num_cpu")})
         except (ValueError, KeyError):
             continue
     write_jsonl(out / "runtime_stats.jsonl", rows)

@@ -48,6 +48,14 @@ func TestCPUAndAllocAreCapped(t *testing.T) {
 	}
 }
 
+func TestProcessCPUUsecIncreasesWithWork(t *testing.T) {
+	before := processCPUUsec()
+	do(t, "GET", "/v1/cpu?iters=2000000", "")
+	if after := processCPUUsec(); after <= before {
+		t.Fatalf("cpu usec no aumentó: %d -> %d", before, after)
+	}
+}
+
 func TestQueryInt(t *testing.T) {
 	r := httptest.NewRequest("GET", "/x?n=abc", nil)
 	if got := queryInt(r, "n", 7, 1, 10); got != 7 {

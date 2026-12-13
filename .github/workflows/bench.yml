@@ -9,7 +9,7 @@ on:
     inputs:
       profiles:
         description: Perfiles a medir (separados por coma)
-        default: c025,c050,c100,c200,c400
+        default: c025,c050,c050u,c100,c200,c400
       steps:
         description: Pasos de saturación por endpoint
         default: '10'

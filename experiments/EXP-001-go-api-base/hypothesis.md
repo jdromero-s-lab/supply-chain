@@ -40,5 +40,14 @@ p50 ≈ 8 s, p95 ≈ 15 s (imagen de 3.6 MB; el costo es de scheduling de répli
 ## H6 — Scale-out con regla HTTP por concurrencia
 Regla `concurrentRequests=50`. Por la ley de Little, con latencia ≈ 5 ms a 20 000 rps la concurrencia es ≈ 100 → la regla pide ~2 réplicas, pero la CPU requiere ≈ 8 réplicas de 0.5 vCPU (2 500 rps c/u). Predicción: **la regla por concurrencia sub-aprovisiona para cargas CPU-bound**; el p95 supera el SLO cuando el rps ofrecido excede ≈ 2× la capacidad de 2–3 réplicas, y `maxReplicas=30` no es el límite efectivo (lo es la métrica de escala).
 
+## Addendum post-smoke (2026-12-13) — NO es una hipótesis pre-medición
+Un smoke test de **un solo perfil (c050, 3 pasos)** se ejecutó antes de la corrida completa. Se registra aquí, sin editar H1–H6, para no reescribir la historia:
+
+- **Observado** (c050, GOMAXPROCS sin fijar): `ping`, `echo` y `cpu` toparon todos en ≈ 1 500–2 300 rps logrados y con p95 ≈ 95–100 ms ya en el primer paso. Predicción H1 para c050: 5 000 / 2 500 / 2 500 → **error ≈ −55 % a −10 %**, y el hecho de que tres endpoints con costos de CPU muy distintos topen en el mismo valor indica un límite que no es el costo del handler.
+- **Observado** (todos los perfiles): `GOMAXPROCS` = 2 o 4 sin relación con el vCPU del perfil (incluido 0.25 vCPU) y los archivos del cgroup no existen dentro de Container Apps. Go no ve la cuota de CPU.
+- **H7 (nueva, informada por el smoke — post-hoc):** con `GOMAXPROCS` sin fijar, los perfiles con vCPU < nº de CPUs visibles sufren throttling CFS (periodo 100 ms) que fija el p95 ≈ 95–100 ms y recorta la capacidad. Fijar `GOMAXPROCS = ceil(vCPU)` debe elevar el knee de c050 al menos 1.5× frente a `c050u` (control sin fijar) y reducir el p95 en carga baja por debajo de 20 ms. Si no ocurre, el cuello está en otra parte (ingress o generador).
+
+H1 se mantiene sin cambios para los perfiles con `GOMAXPROCS` fijado; `c050u` mide el efecto de no fijarlo.
+
 ## Criterio de éxito del modelo
 Error absoluto del knee ≤ 30 % en ≥ 70 % de las celdas (perfil × endpoint) medibles (no `generatorBound`). Si no se cumple, se corrige el modelo (no los datos) y se documenta en `docs/model/cost-model.md`.

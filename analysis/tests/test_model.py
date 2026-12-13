@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import collect  # noqa: E402
 import model  # noqa: E402
 
 PRICING = {"meters": {
@@ -26,11 +27,29 @@ def mk_step(i, offered, reqs, p95, dropped=0, failed=0, t0=1000.0, dur=30):
 def mk_stats(t_start, t_end, cpu_per_s_usec, step=5.0):
     out, t, cpu = [], t_start, 0
     while t <= t_end:
-        out.append({"app": "ca-go-c100", "replica": "r1", "t": t, "cgroup_cpu_usage_usec": int(cpu),
-                    "rss_bytes": 20 << 20, "cgroup_mem_bytes": 30 << 20, "heap_objects_bytes": 5 << 20})
+        out.append({"app": "ca-go-c100", "replica": "r1", "t": t, "cpu_usec": int(cpu),
+                    "rss_bytes": 20 << 20, "cgroup_mem_bytes": 0, "heap_objects_bytes": 5 << 20})
         t += step
         cpu += cpu_per_s_usec * step
     return out
+
+
+STEP = {"type": "step", "runId": "1-1", "name": "cpu_s01", "endpoint": "cpu", "step": 1, "reqs": 47672}
+
+
+class CollectTests(unittest.TestCase):
+    def test_extract_sfk6_logfmt_as_emitted_by_k6(self):
+        # formato real observado en Log Analytics (k6 envuelve console.log)
+        line = 'time="2026-12-13T18:57:45Z" level=info msg="SFK6 ' + json.dumps(STEP).replace('"', '\\"') \
+               + '" source=console'
+        self.assertEqual(collect.extract_sfk6(line), STEP)
+
+    def test_extract_sfk6_raw(self):
+        self.assertEqual(collect.extract_sfk6("SFK6 " + json.dumps(STEP)), STEP)
+
+    def test_extract_sfk6_ignores_noise(self):
+        self.assertIsNone(collect.extract_sfk6("running (0m05.0s), 0000/0100 VUs"))
+        self.assertIsNone(collect.extract_sfk6("SFK6 {no es json"))
 
 
 class ModelTests(unittest.TestCase):
