@@ -15,11 +15,12 @@ RELOGIN_EVERY=${RELOGIN_EVERY_S:-420}   # el token de az caduca en ~10 min; se r
 last_login=$(date +%s)
 
 start=$(date +%s)
-# --quiet: sin barra de progreso (inundaba Log Analytics con decenas de miles de líneas)
+# K6_QUIET: sin barra de progreso (inundaba Log Analytics con decenas de miles de líneas).
+# Va por variable de entorno porque `az` interpretaría --quiet como opción propia.
 exec_name=$(az containerapp job start -n "$JOB" -g "$RG" \
   --image "$IMAGE" --container-name k6 \
-  --args run --quiet "/scripts/${SCENARIO}.js" \
-  --env-vars "$@" \
+  --args run "/scripts/${SCENARIO}.js" \
+  --env-vars K6_QUIET=true K6_NO_USAGE_REPORT=true "$@" \
   --query name -o tsv)
 echo "[$(date -u +%FT%TZ)] ${SCENARIO}/${PROFILE}: ejecución ${exec_name}"
 
