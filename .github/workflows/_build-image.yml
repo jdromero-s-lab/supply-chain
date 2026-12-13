@@ -104,6 +104,16 @@ jobs:
           fail-build: true
           severity-cutoff: critical
           only-fixed: true
+          output-format: table
+          output-path: vulnerabilities.txt
+
+      - name: Detalle del scan
+        if: always()
+        run: |
+          echo '### Vulnerabilidades (Grype, solo con fix)' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat vulnerabilities.txt 2>/dev/null | head -60 | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Provenance (SLSA, Sigstore keyless)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

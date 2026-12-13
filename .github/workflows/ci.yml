@@ -3,6 +3,8 @@ name: ci
 # Sin credenciales de Azure: seguro para PRs (incluidos forks) en un repo público.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
