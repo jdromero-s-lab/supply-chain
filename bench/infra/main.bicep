@@ -66,7 +66,7 @@ resource apps 'Microsoft.App/containerApps@2025-01-01' = [for p in cfg.profiles:
           name: 'api'
           image: appImage
           resources: {
-            cpu: json(string(p.cpu))
+            cpu: json('${p.cpu}')
             memory: '${p.memGi}Gi'
           }
           env: [
@@ -108,7 +108,7 @@ resource autoscale 'Microsoft.App/containerApps@2025-01-01' = {
           name: 'api'
           image: appImage
           resources: {
-            cpu: json(string(cfg.autoscale.cpu))
+            cpu: json('${cfg.autoscale.cpu}')
             memory: '${cfg.autoscale.memGi}Gi'
           }
           env: [
@@ -163,7 +163,7 @@ resource k6 'Microsoft.App/jobs@2025-01-01' = {
           name: 'k6'
           image: k6Image
           resources: {
-            cpu: json(string(cfg.generator.cpu))
+            cpu: json('${cfg.generator.cpu}')
             memory: '${cfg.generator.memGi}Gi'
           }
         }
