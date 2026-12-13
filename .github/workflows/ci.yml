@@ -48,7 +48,7 @@ jobs:
             docker run --rm -v "$PWD/bench/k6/scenarios:/scripts:ro" "$K6" inspect "/scripts/$s.js" > /dev/null
           done
       - name: Shell scripts
-        run: bash -n bench/scripts/run-job.sh
+        run: for f in bench/scripts/*.sh; do bash -n "$f"; done
 
   images:
     runs-on: ubuntu-latest

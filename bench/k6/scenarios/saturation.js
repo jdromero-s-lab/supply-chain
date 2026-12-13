@@ -1,7 +1,7 @@
 // Saturación por endpoint: N pasos de tasa de llegada creciente (hasta RATE_<EP> = 2 x knee predicho).
 // De cada paso se obtiene latencia/errores/descartes; el knee se calcula en analysis/model.py.
 import http from 'k6/http';
-import { env, buildSteps, emitSteps, trendStats } from './lib.js';
+import { env, buildSteps, emitSteps, trendStats, REQ_TIMEOUT } from './lib.js';
 
 const TARGET = env('TARGET', 'http://localhost:8080');
 const PROFILE = env('PROFILE', 'unknown');
@@ -41,7 +41,6 @@ export const options = {
   thresholds: built.thresholds,
   summaryTrendStats: trendStats,
   discardResponseBodies: true,
-  noUsageReport: true,
 };
 
 const echoBody = JSON.stringify({
@@ -49,16 +48,17 @@ const echoBody = JSON.stringify({
   user: { name: 'lab', roles: ['a', 'b', 'c'], active: true },
   items: Array.from({ length: 12 }, (_, i) => ({ sku: `SKU-${i}`, qty: i + 1, note: 'x'.repeat(40) })),
 });
-const jsonHeaders = { headers: { 'Content-Type': 'application/json' } };
+const jsonHeaders = { headers: { 'Content-Type': 'application/json' }, timeout: REQ_TIMEOUT };
+const getParams = { timeout: REQ_TIMEOUT };
 
 export function ping() {
-  http.get(`${TARGET}/v1/ping`);
+  http.get(`${TARGET}/v1/ping`, getParams);
 }
 export function echo() {
   http.post(`${TARGET}/v1/echo`, echoBody, jsonHeaders);
 }
 export function cpu() {
-  http.get(`${TARGET}/v1/cpu?iters=1000`);
+  http.get(`${TARGET}/v1/cpu?iters=1000`, getParams);
 }
 
 export function handleSummary(data) {

@@ -9,16 +9,25 @@ JOB=$1; RG=$2; IMAGE=$3; RUNS=$4; PROFILE=$5; SCENARIO=$6; shift 6
 TIMEOUT=${JOB_TIMEOUT_S:-7200}
 POLL=${POLL_S:-15}
 
+HERE=$(cd "$(dirname "$0")" && pwd)
+RELOGIN_EVERY=${RELOGIN_EVERY_S:-420}   # el token de az caduca en ~10 min; se renueva antes
+"$HERE/relogin.sh"
+last_login=$(date +%s)
+
 start=$(date +%s)
+# --quiet: sin barra de progreso (inundaba Log Analytics con decenas de miles de líneas)
 exec_name=$(az containerapp job start -n "$JOB" -g "$RG" \
   --image "$IMAGE" --container-name k6 \
-  --args run "/scripts/${SCENARIO}.js" \
+  --args run --quiet "/scripts/${SCENARIO}.js" \
   --env-vars "$@" \
   --query name -o tsv)
 echo "[$(date -u +%FT%TZ)] ${SCENARIO}/${PROFILE}: ejecución ${exec_name}"
 
 status=""
 while :; do
+  if [ $(( $(date +%s) - last_login )) -gt "$RELOGIN_EVERY" ]; then
+    "$HERE/relogin.sh"; last_login=$(date +%s)
+  fi
   status=$(az containerapp job execution show -n "$JOB" -g "$RG" --job-execution-name "$exec_name" \
     --query properties.status -o tsv 2>/dev/null || echo "Unknown")
   case "$status" in

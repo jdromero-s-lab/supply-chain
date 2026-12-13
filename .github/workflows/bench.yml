@@ -38,6 +38,9 @@ env:
   RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
   RUN_DIR: results/${{ github.run_id }}-${{ github.run_attempt }}
   REGISTRY: ${{ vars.ACR_NAME }}.azurecr.io
+  AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
 jobs:
   bench:
@@ -91,6 +94,8 @@ jobs:
 
       - name: Esperar apps listas
         run: |
+          chmod +x bench/scripts/*.sh
+          bench/scripts/relogin.sh
           for app in $(jq -r '.profiles[].id' bench/infra/profiles.json | sed 's/^/ca-go-/'); do
             for i in $(seq 1 60); do
               s=$(az containerapp show -n "$app" -g "$RG" --query properties.runningStatus -o tsv)
@@ -137,6 +142,7 @@ jobs:
       - name: Recolectar, modelar y reportar
         if: always()
         run: |
+          bench/scripts/relogin.sh
           END_ISO=$(date -u +%FT%TZ)
           apps=$(jq -r '.profiles[].id' bench/infra/profiles.json | sed 's/^/ca-go-/' | tr '\n' ' ')
           python3 analysis/pricing.py --region eastus2 --out "$RUN_DIR/pricing.json" > /dev/null
@@ -157,5 +163,6 @@ jobs:
       - name: Teardown del stack de benchmark
         if: always()
         run: |
+          bench/scripts/relogin.sh
           az stack group delete --name "$STACK" --resource-group "$RG" \
             --action-on-unmanage deleteAll --yes || echo "::warning::el stack no existía o ya fue eliminado"

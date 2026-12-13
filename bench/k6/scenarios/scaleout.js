@@ -1,7 +1,7 @@
 // Scale-out sobre la app con autoscale: pasos de tasa creciente de /v1/cpu (carga CPU-bound).
 // El número de réplicas vs tiempo se toma de Azure Monitor (metric Replicas) en analysis/collect.py.
 import http from 'k6/http';
-import { env, buildSteps, emitSteps, trendStats } from './lib.js';
+import { env, buildSteps, emitSteps, trendStats, REQ_TIMEOUT } from './lib.js';
 
 const TARGET = env('TARGET', 'http://localhost:8080');
 const RUN_ID = env('RUN_ID', 'local');
@@ -24,11 +24,10 @@ export const options = {
   thresholds: built.thresholds,
   summaryTrendStats: trendStats,
   discardResponseBodies: true,
-  noUsageReport: true,
 };
 
 export function cpu() {
-  http.get(`${TARGET}/v1/cpu?iters=1000`, { timeout: '30s' });
+  http.get(`${TARGET}/v1/cpu?iters=1000`, { timeout: REQ_TIMEOUT });
 }
 
 export function handleSummary(data) {

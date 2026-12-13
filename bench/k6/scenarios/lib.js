@@ -6,8 +6,11 @@
 export const env = (k, d) => (__ENV[k] !== undefined && __ENV[k] !== '' ? __ENV[k] : d);
 
 export function stepScenario(name, execName, rate, startSec, durSec) {
-  const pre = Math.min(Math.max(Math.ceil(rate * 0.02), 10), 1500);
-  const max = Math.min(Math.max(Math.ceil(rate * 0.4), 50), 3000);
+  // VUs acotados: en régimen sano se necesitan ~rate x latencia (<= 100 ms => rate x 0.1). Con la app
+  // saturada las peticiones se acumulan y un maxVUs alto agota la memoria del generador (SIGKILL 137 en
+  // la primera prueba). Si no alcanzan, k6 cuenta dropped_iterations, que es justo la señal de saturación.
+  const pre = Math.min(Math.max(Math.ceil(rate * 0.02), 10), 300);
+  const max = Math.min(Math.max(Math.ceil(rate * 0.15), 50), 1500);
   return {
     executor: 'constant-arrival-rate',
     exec: execName,
@@ -67,5 +70,9 @@ export function emitSteps(data, windows, tags) {
   }
   return { stdout: '' };
 }
+
+// Timeout corto por petición: bajo saturación una petición fallida libera su VU rápido en vez de
+// quedar colgada 60 s (valor por defecto de k6).
+export const REQ_TIMEOUT = '2s';
 
 export const trendStats = ['avg', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'];

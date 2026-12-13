@@ -19,7 +19,6 @@ export const options = {
       maxDuration: `${REPS * (SLEEP + 180)}s`,
     },
   },
-  noUsageReport: true,
 };
 
 export default function () {
