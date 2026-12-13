@@ -60,10 +60,9 @@ jobs:
         run: |
           docker build -t go-builder images/base/go-builder
           docker build -t go-runtime images/base/go-runtime
-          # la app se prueba contra las mismas bases upstream que usan las bases propias
-          B=$(grep -m1 '^FROM' images/base/go-builder/Dockerfile | awk '{print $2}')
-          R=$(grep -m1 '^FROM' images/base/go-runtime/Dockerfile | awk '{print $2}')
-          docker build --build-arg BUILDER_IMAGE="$B" --build-arg RUNTIME_IMAGE="$R" -t go-api-ref apps/go-api-ref
+          # la app se construye sobre NUESTRAS bases recién construidas (lo que se despliega de verdad)
+          docker build --build-arg BUILDER_IMAGE=go-builder --build-arg RUNTIME_IMAGE=go-runtime \
+            -t go-api-ref apps/go-api-ref
       - name: La imagen corre como nonroot y responde
         run: |
           docker run -d --name api -p 8080:8080 go-api-ref
