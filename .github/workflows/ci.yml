@@ -23,7 +23,7 @@ jobs:
         run: |
           go vet ./...
           go test -race -count=1 ./...
-          go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   analysis:
     runs-on: ubuntu-latest
@@ -67,6 +67,14 @@ jobs:
         run: |
           docker run -d --name api -p 8080:8080 go-api-ref
           for i in $(seq 1 20); do curl -fs localhost:8080/healthz && break || sleep 0.5; done
-          curl -fs localhost:8080/v1/ping
+          curl -fsS localhost:8080/v1/ping
           test "$(docker inspect -f '{{.Config.User}}' go-api-ref)" = "65532:65532"
-          docker rm -f api
+      - name: Diagnóstico del contenedor
+        if: failure()
+        run: |
+          docker ps -a
+          docker logs api || true
+          docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}} {{.State.Error}}' api || true
+      - name: Limpiar
+        if: always()
+        run: docker rm -f api || true
