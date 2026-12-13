@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: docker
+    directories:
+      - /images/base/go-builder
+      - /images/base/go-runtime
+    schedule:
+      interval: weekly
+  - package-ecosystem: gomod
+    directory: /apps/go-api-ref
+    schedule:
+      interval: weekly

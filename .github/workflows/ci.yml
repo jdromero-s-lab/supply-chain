@@ -1,0 +1,46 @@
+name: ci
+
+# Sin credenciales de Azure: seguro para PRs (incluidos forks) en un repo público.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/go-api-ref/go.mod
+      - working-directory: apps/go-api-ref
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+          go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build de bases y app (sin push)
+        run: |
+          docker build -t go-builder images/base/go-builder
+          docker build -t go-runtime images/base/go-runtime
+          # la app se prueba contra las mismas bases upstream que usan las bases propias
+          B=$(grep -m1 '^FROM' images/base/go-builder/Dockerfile | awk '{print $2}')
+          R=$(grep -m1 '^FROM' images/base/go-runtime/Dockerfile | awk '{print $2}')
+          docker build --build-arg BUILDER_IMAGE="$B" --build-arg RUNTIME_IMAGE="$R" -t go-api-ref apps/go-api-ref
+      - name: La imagen corre como nonroot y responde
+        run: |
+          docker run -d --name api -p 8080:8080 go-api-ref
+          for i in $(seq 1 20); do curl -fs localhost:8080/healthz && break || sleep 0.5; done
+          curl -fs localhost:8080/v1/ping
+          test "$(docker inspect -f '{{.Config.User}}' go-api-ref)" = "65532:65532"
+          docker rm -f api

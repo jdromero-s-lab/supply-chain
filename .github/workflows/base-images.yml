@@ -1,0 +1,27 @@
+name: base-images
+
+on:
+  push:
+    branches: [main]
+    paths: ['images/base/**']
+  schedule:
+    - cron: '17 5 * * 1'   # lunes: recoge parches del upstream aunque no cambie el repo
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  go-builder:
+    uses: ./.github/workflows/_build-image.yml
+    with:
+      image: base/go-builder
+      context: images/base/go-builder
+
+  go-runtime:
+    uses: ./.github/workflows/_build-image.yml
+    with:
+      image: base/go-runtime
+      context: images/base/go-runtime

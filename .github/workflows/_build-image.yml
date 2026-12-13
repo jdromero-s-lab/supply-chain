@@ -1,0 +1,133 @@
+name: _build-image (reusable)
+
+# Pipeline de supply chain para una imagen:
+#   build+push (tag sha-<commit>) -> SBOM (Syft/SPDX) -> scan (Grype, gate en CRITICAL con fix)
+#   -> provenance + SBOM attestation (Sigstore keyless, push al registry) -> promoción del alias (stable)
+# El alias solo se mueve si TODOS los controles pasan.
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: Repositorio dentro del ACR, p.ej. base/go-runtime
+        type: string
+        required: true
+      context:
+        type: string
+        required: true
+      alias:
+        description: Tag que se promueve si pasan los controles (stable)
+        type: string
+        default: stable
+      resolve-go-bases:
+        description: Resolver por digest base/go-builder y base/go-runtime y pasarlos como build-args
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: build
+    concurrency:
+      group: build-${{ inputs.image }}
+      cancel-in-progress: false
+    env:
+      REGISTRY: ${{ vars.ACR_NAME }}.azurecr.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Login al ACR
+        run: az acr login --name "${{ vars.ACR_NAME }}"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Resolver bases por digest
+        id: bases
+        if: inputs.resolve-go-bases
+        run: |
+          b=$(docker buildx imagetools inspect "$REGISTRY/base/go-builder:stable" --format '{{.Manifest.Digest}}')
+          r=$(docker buildx imagetools inspect "$REGISTRY/base/go-runtime:stable" --format '{{.Manifest.Digest}}')
+          {
+            echo 'args<<EOF'
+            echo "BUILDER_IMAGE=$REGISTRY/base/go-builder@$b"
+            echo "RUNTIME_IMAGE=$REGISTRY/base/go-runtime@$r"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build y push (tag sha)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ inputs.context }}
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ inputs.image }}:sha-${{ github.sha }}
+          build-args: ${{ steps.bases.outputs.args }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=${{ inputs.image }}
+          cache-to: type=gha,scope=${{ inputs.image }},mode=max
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Nombre seguro para artifacts
+        id: safe
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: echo "name=${IMAGE//\//-}" >> "$GITHUB_OUTPUT"
+
+      - name: SBOM (Syft, SPDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.REGISTRY }}/${{ inputs.image }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          artifact-name: sbom-${{ steps.safe.outputs.name }}.spdx.json
+
+      - name: Scan de vulnerabilidades (gate)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          sbom: sbom.spdx.json
+          fail-build: true
+          severity-cutoff: critical
+          only-fixed: true
+
+      - name: Provenance (SLSA, Sigstore keyless)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ inputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attestation del SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ inputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+
+      - name: Promover alias
+        run: |
+          docker buildx imagetools create \
+            --tag "$REGISTRY/${{ inputs.image }}:${{ inputs.alias }}" \
+            "$REGISTRY/${{ inputs.image }}@${{ steps.build.outputs.digest }}"
+          {
+            echo "### ${{ inputs.image }}"
+            echo "- digest: \`${{ steps.build.outputs.digest }}\`"
+            echo "- alias: \`${{ inputs.alias }}\`"
+            echo "- commit: \`${{ github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

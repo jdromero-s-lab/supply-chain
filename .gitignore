@@ -1,0 +1,7 @@
+*.exe
+*.test
+*.out
+/analysis/.venv/
+__pycache__/
+.env
+*.local

@@ -1,0 +1,35 @@
+name: app-go-api-ref
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps/go-api-ref/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/go-api-ref/go.mod
+      - working-directory: apps/go-api-ref
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+  image:
+    needs: test
+    uses: ./.github/workflows/_build-image.yml
+    with:
+      image: apps/go-api-ref
+      context: apps/go-api-ref
+      resolve-go-bases: true
